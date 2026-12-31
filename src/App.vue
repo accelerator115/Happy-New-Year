@@ -4,52 +4,57 @@
     @click="handleClick"
     @touchstart="handleTouch"
   >
-    <canvas ref="canvas"></canvas>
+    <NightScene :active="hasLaunched" :reflections="performanceLevel === 'high' && !pauseReflections" />
+    <canvas ref="canvas" class="firework-canvas"></canvas>
+    <canvas ref="gpuCanvas" class="firework-canvas" aria-hidden="true"></canvas>
     
-    <!-- 主标题区域 -->
     <header class="app-header">
-      <div class="title-container">
-        <div class="title-decoration"></div>
-        <h1 class="main-title">
-          <span class="title-text">烟花祈愿</span>
-          <span class="subtitle">Digital Fireworks & Wishes</span>
+      <h1 v-if="seconds">
+        <span class="subtitle">距 {{ TARGET_YEAR }} 年还有</span>
+        <span class="clock" :class="{ finale: seconds <= 10 }" role="timer">
+          <span v-for="part in digits" :key="part.unit" class="digit">
+            {{ part.value }}<small>{{ part.unit }}</small>
+          </span>
+        </span>
+      </h1>
+      <template v-else>
+        <h1>
+          <ParticleGreeting v-if="performanceLevel !== 'low'" :year="TARGET_YEAR" />
+          <span v-else>新年快乐 · {{ TARGET_YEAR }}</span>
         </h1>
-        <div class="title-decoration"></div>
-      </div>
+        <button class="show-action" type="button" @click.stop="playing ? stop() : play()">
+          {{ playing ? '跳过表演' : '重播烟花' }}
+        </button>
+      </template>
     </header>
-    
+
     <ControlPanel 
       :colors="colors"
+      :fps="currentFPS"
       :selected-color-index="selectedColorIndex"
       :show-blessings="showBlessings"
       :auto-mode="autoMode"
       :auto-quality="autoQuality"
       :performance-level="performanceLevel"
+      :sound-enabled="soundEnabled"
+      :sound-unavailable="soundUnavailable"
       @select-color="selectColor"
-      @add-blessing="addCustomBlessing"
+      @add-blessing="sendWish"
       @toggle-blessings="showBlessings = !showBlessings"
-      @toggle-auto-mode="toggleAutoMode"
+      @toggle-auto-mode="autoMode = !autoMode"
       @toggle-auto-quality="toggleAutoQuality"
       @set-quality="setQuality"
+      @toggle-sound="toggleSound"
     />
     
-    <div class="instructions">
-      <span class="dot-indicator"></span>
-      <span>点击屏幕放烟花，或开启自动模式</span>
-    </div>
-    
-    <!-- 性能指示器 -->
-    <div class="performance-indicator">
-      <span
-        class="perf-badge"
-        :class="[performanceLevel, { manual: !autoQuality }]"
-      >
-        {{ performanceLevel === 'high' ? '高画质' : performanceLevel === 'medium' ? '中画质' : '低画质' }}
-        <span class="perf-mode">{{ autoQuality ? '自动' : '手动' }}</span>
-      </span>
-      <span class="fps-counter">{{ currentFPS }} FPS</span>
-    </div>
-    
+    <aside v-if="sharedBlessing" class="shared-blessing" aria-label="收到的祝福">
+      <p>{{ sharedBlessing.message }}</p>
+      <small v-if="sharedBlessing.name">来自 {{ sharedBlessing.name }}</small>
+    </aside>
+    <p v-else-if="!autoMode && !playing && !hasLaunched" class="instructions">
+      <MousePointerClick :size="17" />轻点夜空，绽放烟花
+    </p>
+
     <BlessingText 
       v-for="blessing in activeBlessings" 
       :key="blessing.id"
@@ -59,30 +64,39 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, computed } from 'vue'
+import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
+import { MousePointerClick } from 'lucide-vue-next'
 import ControlPanel from './components/ControlPanel.vue'
 import BlessingText from './components/BlessingText.vue'
+import NightScene from './components/NightScene.vue'
+import ParticleGreeting from './components/ParticleGreeting.vue'
 import { useFireworks } from './composables/useFireworks.js'
 import { useBlessings } from './composables/useBlessings.js'
 import { usePerformance } from './composables/usePerformance.js'
+import { TARGET_YEAR, useCountdown } from './composables/useCountdown.js'
+import { useFireworkShow } from './composables/useFireworkShow.js'
+import { useFireworkSound } from './composables/useFireworkSound.js'
+import { readBlessing } from './utils/sharedBlessing.js'
 import { startDevToolsDetection, stopDevToolsDetection } from './utils/devtools-detector.js'
 
+const hasLaunched = ref(false)
 const canvas = ref(null)
+const gpuCanvas = ref(null)
 const selectedColorIndex = ref(0)
 const showBlessings = ref(false)  // 控制是否显示祝福语
 const autoMode = ref(false)  // 控制是否自动放烟花
+const sharedBlessing = readBlessing(window.location.href)
+const { enabled: soundEnabled, unavailable: soundUnavailable, toggle: toggleSound, play: playSound } = useFireworkSound()
 
 // 防抖控制
 let lastFireworkTime = 0
 const BASE_DEBOUNCE_INTERVAL = 100  // 基础防抖间隔 100ms
 
-// 自动放烟花定时器
-let autoFireworkTimer = null
-
 // 性能管理
 const { 
   performanceLevel,
   currentFPS,
+  fpsSampleCount,
   autoQuality,
   getQualitySettings,
   toggleAutoQuality,
@@ -92,7 +106,7 @@ const {
 const qualitySettings = computed(() => getQualitySettings())
 
 // Use composables
-const { createFireworkParticles, fireworks } = useFireworks(canvas, qualitySettings)
+const { createFireworkParticles, fireworks } = useFireworks(canvas, qualitySettings, gpuCanvas)
 const { activeBlessings, addCustomBlessing, showBlessing } = useBlessings()
 
 // 画质控制方法
@@ -148,8 +162,9 @@ const selectColor = (index) => {
   selectedColorIndex.value = index
 }
 
-const createFirework = (x, y) => {
-  if (!x || !y) return
+const createFirework = (x, y, shape, wish) => {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return
+  hasLaunched.value = true
   
   const selectedColor = colors[selectedColorIndex.value]
   
@@ -163,12 +178,37 @@ const createFirework = (x, y) => {
   }
   
   // Create firework particles
-  createFireworkParticles(x, y, color.rgb)
+  createFireworkParticles(x, y, color.rgb, shape)
+  playSound()
   
   // Show blessing (only if enabled)
   if (showBlessings.value) {
-    showBlessing(x, y, color.rgb)
+    showBlessing(x, y, color.rgb, wish)
   }
+}
+
+let pendingWish
+function sendWish(text) {
+  addCustomBlessing(text)
+  showBlessings.value = true
+  // 收起软键盘后再用恢复的视口计算烟花中心。
+  let height = window.innerHeight
+  const start = performance.now()
+  let lastResize = start
+  function launch(now) {
+    if (height !== window.innerHeight) {
+      height = window.innerHeight
+      lastResize = now
+    }
+    if (window.matchMedia('(pointer: coarse)').matches && now - start < 800 &&
+        (now - start < 360 || now - lastResize < 120)) {
+      pendingWish = requestAnimationFrame(launch)
+      return
+    }
+    const y = window.innerHeight * (window.innerHeight < 500 ? 0.66 : 0.56)
+    createFirework(window.innerWidth / 2, y, 'heart', text)
+  }
+  pendingWish = requestAnimationFrame(launch)
 }
 
 const handleClick = (event) => {
@@ -224,44 +264,34 @@ const createRandomFirework = () => {
   createFirework(x, y)
 }
 
-const toggleAutoMode = () => {
-  autoMode.value = !autoMode.value
-  
-  if (autoMode.value) {
-    // 开启自动模式
-    startAutoFireworks()
-  } else {
-    // 关闭自动模式
-    stopAutoFireworks()
-  }
-}
+const { playing, play, stop } = useFireworkShow(
+  autoMode, performanceLevel, createFirework, createRandomFirework
+)
+const { seconds } = useCountdown(play)
+const digits = computed(() => {
+  const time = seconds.value
+  if (time <= 10) return [{ value: time, unit: '秒' }]
+  const parts = [
+    [Math.floor(time / 86400), '天'],
+    [Math.floor(time / 3600) % 24, '时'],
+    [Math.floor(time / 60) % 60, '分'],
+    [time % 60, '秒']
+  ]
+  return parts.map(([value, unit]) => ({ value: String(value).padStart(2, '0'), unit }))
+})
+const pauseReflections = ref(false)
+let slowSamples = 0
 
-const startAutoFireworks = () => {
-  if (autoFireworkTimer) return
-  
-  // 立即放一次烟花
-  createRandomFirework()
-  
-  // 每隔 0.5-1 秒随机放一次烟花
-  const scheduleNext = () => {
-    const delay = Math.random() * 500 + 100  // 500ms - 1000ms 随机间隔
-    autoFireworkTimer = setTimeout(() => {
-      if (autoMode.value) {
-        createRandomFirework()
-        scheduleNext()
-      }
-    }, delay)
-  }
-  
-  scheduleNext()
-}
+watch(playing, () => {
+  slowSamples = 0
+  pauseReflections.value = false
+})
 
-const stopAutoFireworks = () => {
-  if (autoFireworkTimer) {
-    clearTimeout(autoFireworkTimer)
-    autoFireworkTimer = null
-  }
-}
+watch(fpsSampleCount, () => {
+  if (!playing.value || performanceLevel.value !== 'high') return
+  slowSamples = currentFPS.value < 45 ? slowSamples + 1 : 0
+  if (slowSamples >= 2) pauseReflections.value = true
+})
 
 // 组件挂载时启动开发者工具检测
 onMounted(() => {
@@ -270,340 +300,125 @@ onMounted(() => {
 
 // 组件卸载时清理定时器
 onUnmounted(() => {
-  stopAutoFireworks()
+  cancelAnimationFrame(pendingWish)
   stopDevToolsDetection()
 })
 </script>
 
 <style scoped>
 .firework-app {
-  width: 100vw;
-  height: 100vh;
+  --bottom: max(22px, env(safe-area-inset-bottom));
+  --gold: #ffda9b;
   position: relative;
-  cursor: crosshair;
+  height: 100vh;
+  height: 100dvh;
   overflow: hidden;
+  color: #fff6e5;
+  cursor: crosshair;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
-
-canvas {
-  display: block;
+.firework-canvas {
   position: absolute;
-  top: 0;
-  left: 0;
+  inset: 0;
   width: 100%;
   height: 100%;
   pointer-events: none;
-  will-change: contents;
-  transform: translateZ(0);
 }
-
-/* 主标题区域 */
 .app-header {
   position: absolute;
-  top: 32px;
+  top: max(13%, calc(env(safe-area-inset-top) + 66px));
   left: 50%;
   transform: translateX(-50%);
-  z-index: 5;
+  text-align: center;
   pointer-events: none;
+  white-space: nowrap;
   user-select: none;
+  text-shadow: 0 2px 16px #071127;
 }
-
-.title-container {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  padding: 20px 40px;
-  background: linear-gradient(135deg, rgba(102, 126, 234, 0.15) 0%, rgba(118, 75, 162, 0.15) 100%);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border-radius: var(--radius-xl);
-  border: 2px solid rgba(255, 215, 0, 0.3);
-  box-shadow: 
-    0 8px 32px rgba(0, 0, 0, 0.3),
-    0 0 0 1px rgba(255, 255, 255, 0.1) inset,
-    0 0 60px rgba(255, 215, 0, 0.1);
-  animation: titleGlow 3s ease-in-out infinite;
-}
-
-@keyframes titleGlow {
-  0%, 100% {
-    box-shadow: 
-      0 8px 32px rgba(0, 0, 0, 0.3),
-      0 0 0 1px rgba(255, 255, 255, 0.1) inset,
-      0 0 60px rgba(255, 215, 0, 0.1);
-  }
-  50% {
-    box-shadow: 
-      0 8px 32px rgba(0, 0, 0, 0.3),
-      0 0 0 1px rgba(255, 255, 255, 0.1) inset,
-      0 0 80px rgba(255, 215, 0, 0.2);
-  }
-}
-
-.title-decoration {
-  width: 40px;
-  height: 2px;
-  background: linear-gradient(90deg, transparent, var(--color-accent), transparent);
-  box-shadow: 0 0 10px var(--color-accent);
-}
-
-.main-title {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-}
-
-.title-text {
-  font-size: 36px;
-  font-weight: 800;
-  background: linear-gradient(135deg, #ffffff 0%, #ffd700 50%, #ffffff 100%);
-  background-size: 200% auto;
-  background-clip: text;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  letter-spacing: 4px;
-  text-shadow: 0 0 30px rgba(255, 215, 0, 0.3);
-  animation: shimmer 3s ease-in-out infinite;
-}
-
-@keyframes shimmer {
-  0%, 100% { background-position: 0% center; }
-  50% { background-position: 100% center; }
-}
-
+h1 { font-size: clamp(24px, 4vw, 44px); font-weight: 500; }
 .subtitle {
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 3px;
-  color: rgba(255, 255, 255, 0.6);
-  text-transform: uppercase;
-}
-
-.instructions {
-  position: absolute;
-  bottom: var(--spacing-xl);
-  left: 50%;
-  transform: translateX(-50%);
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 14px 28px;
-  background: rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border-radius: var(--radius-full);
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  color: rgba(255, 255, 255, 0.95);
-  font-size: 15px;
-  font-weight: 500;
-  z-index: 10;
-  user-select: none;
-  pointer-events: none;
-  transition: all var(--transition-slow);
-  max-width: calc(100vw - 32px);
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.1) inset;
+  justify-content: center;
+  gap: 16px;
+  font: 500 clamp(14px, 1.4vw, 18px) system-ui;
+  letter-spacing: .16em;
+  color: var(--gold);
 }
-
-.dot-indicator {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #ffd700, #ffed4e);
-  box-shadow: 0 0 12px rgba(255, 215, 0, 0.6), 0 0 20px rgba(255, 215, 0, 0.3);
-  animation: pulse 2s ease-in-out infinite;
-  flex-shrink: 0;
+.subtitle::before, .subtitle::after {
+  content: '';
+  width: 44px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #ffd890bf);
 }
-
-@keyframes pulse {
-  0%, 100% { 
-    opacity: 1; 
-    transform: scale(1);
-    box-shadow: 0 0 12px rgba(255, 215, 0, 0.6), 0 0 20px rgba(255, 215, 0, 0.3);
-  }
-  50% { 
-    opacity: 0.7; 
-    transform: scale(1.2);
-    box-shadow: 0 0 16px rgba(255, 215, 0, 0.8), 0 0 30px rgba(255, 215, 0, 0.5);
-  }
+.subtitle::after { transform: rotate(180deg); }
+.clock {
+  display: flex;
+  justify-content: center;
+  margin-top: 12px;
+  gap: clamp(12px, 2.1vw, 34px);
+  font: 400 clamp(30px, min(9.6vw, 9vh), 86px)/1.12 Georgia, 'Times New Roman', serif;
+  font-variant-numeric: tabular-nums;
 }
-
-/* 性能指示器 */
-.performance-indicator {
+.digit { display: flex; align-items: baseline; gap: .12em; }
+.digit small { font: 400 clamp(12px, 1.3vw, 17px) system-ui; color: #f4d5aa; }
+.finale { font-size: min(17vh, 25vw); }
+.show-action {
+  margin-top: 12px;
+  min-height: 44px;
+  padding: 0 22px;
+  background: #14213bd9;
+  color: var(--gold);
+  border: 1px solid #ffda9b66;
+  border-radius: 28px;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.instructions, .shared-blessing {
   position: absolute;
-  top: 20px;
-  right: 20px;
+  bottom: calc(var(--bottom) + 88px);
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 14px;
+  text-align: center;
+}
+.instructions {
   display: flex;
-  flex-direction: column;
   gap: 8px;
-  z-index: 10;
+  align-items: center;
+  white-space: nowrap;
+  color: #f6ebde;
+  text-shadow: 0 1px 5px #000, 0 0 12px #000;
   pointer-events: none;
-  user-select: none;
 }
-
-.perf-badge {
-  padding: 6px 14px;
-  background: rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(15px);
-  -webkit-backdrop-filter: blur(15px);
-  border-radius: var(--radius-lg);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  color: white;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.5px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
-  transition: all 0.3s ease;
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
+.shared-blessing {
+  max-height: 25dvh;
+  width: min(410px, 90vw);
+  overflow: auto;
+  padding: 14px;
+  background: #0e1831ed;
+  border-radius: 18px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: auto;
+  touch-action: pan-y;
 }
-
-.perf-mode {
-  font-size: 9px;
-  opacity: 0.7;
-  font-weight: 500;
-  letter-spacing: 0.3px;
+.shared-blessing small { color: var(--gold); }
+@media (max-width: 520px) {
+  .app-header { top: max(16%, calc(env(safe-area-inset-top) + 66px)); }
+  .clock { gap: 3.2vw; }
 }
-
-.perf-badge.manual {
-  border-color: rgba(255, 215, 0, 0.3);
-  background: rgba(255, 215, 0, 0.08);
+@media (max-height: 500px) {
+  .firework-app { --bottom: max(8px, env(safe-area-inset-bottom)); }
+  .app-header { top: max(10px, env(safe-area-inset-top)); }
+  .subtitle { font-size: 12px; }
+  .clock { margin-top: 4px; font-size: min(5vw, 36px); gap: 12px; }
+  .instructions { display: none; }
+  .shared-blessing { bottom: calc(var(--bottom) + 64px); }
+  .show-action { margin-top: 2px; }
 }
-
-.perf-badge.high {
-  background: rgba(80, 250, 123, 0.15);
-  border-color: rgba(80, 250, 123, 0.4);
-  color: #50fa7b;
-  box-shadow: 0 4px 16px rgba(80, 250, 123, 0.2);
-}
-
-.perf-badge.medium {
-  background: rgba(255, 184, 108, 0.15);
-  border-color: rgba(255, 184, 108, 0.4);
-  color: #ffb86c;
-  box-shadow: 0 4px 16px rgba(255, 184, 108, 0.2);
-}
-
-.perf-badge.low {
-  background: rgba(255, 85, 85, 0.15);
-  border-color: rgba(255, 85, 85, 0.4);
-  color: #ff5555;
-  box-shadow: 0 4px 16px rgba(255, 85, 85, 0.2);
-}
-
-.fps-counter {
-  padding: 6px 14px;
-  background: rgba(0, 0, 0, 0.3);
-  backdrop-filter: blur(15px);
-  -webkit-backdrop-filter: blur(15px);
-  border-radius: var(--radius-lg);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  color: rgba(255, 255, 255, 0.85);
-  font-size: 11px;
-  font-weight: 600;
-  font-family: 'Consolas', 'Monaco', monospace;
-  letter-spacing: 1px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
-  text-align: center;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .dot-indicator,
-  .title-container,
-  .title-text {
-    animation: none;
-  }
-}
-
-/* 移动端优化 */
-@media (max-width: 768px) {
-  .app-header {
-    top: 20px;
-  }
-  
-  .performance-indicator {
-    top: 12px;
-    right: 12px;
-    gap: 6px;
-  }
-  
-  .perf-badge,
-  .fps-counter {
-    padding: 5px 10px;
-    font-size: 10px;
-  }
-  
-  .title-container {
-    padding: 16px 28px;
-    gap: 16px;
-  }
-  
-  .title-text {
-    font-size: 28px;
-    letter-spacing: 3px;
-  }
-  
-  .subtitle {
-    font-size: 10px;
-    letter-spacing: 2px;
-  }
-  
-  .title-decoration {
-    width: 30px;
-  }
-  
-  .instructions {
-    bottom: var(--spacing-lg);
-    padding: 12px 24px;
-    font-size: 14px;
-  }
-}
-
-@media (max-width: 480px) {
-  .app-header {
-    top: 16px;
-  }
-  
-  .title-container {
-    padding: 12px 20px;
-    gap: 12px;
-  }
-  
-  .title-text {
-    font-size: 22px;
-    letter-spacing: 2px;
-  }
-  
-  .subtitle {
-    font-size: 9px;
-    letter-spacing: 1.5px;
-  }
-  
-  .title-decoration {
-    width: 24px;
-  }
-  
-  .instructions {
-    bottom: var(--spacing-md);
-    padding: 10px 20px;
-    font-size: 13px;
-    gap: 10px;
-  }
-  
-  .instructions span {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-}
-
-/* 移动端触摸优化 */
-@media (hover: none) and (pointer: coarse) {
-  .firework-app {
-    cursor: default;
-    -webkit-tap-highlight-color: transparent;
-    touch-action: none;
-  }
+@media (max-height: 500px) and (max-width: 650px) {
+  .app-header { top: 58px; }
 }
 </style>

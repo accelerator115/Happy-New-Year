@@ -8,6 +8,7 @@ export function usePerformance() {
   // 性能等级: 'low' | 'medium' | 'high'
   const performanceLevel = ref('high')
   const currentFPS = ref(60)
+  const fpsSampleCount = ref(0)
   const isLowPerformanceDevice = ref(false)
   const autoQuality = ref(true)  // 是否自动调整画质
   
@@ -26,6 +27,7 @@ export function usePerformance() {
       trailAlpha: 0.15,
       targetFPS: 30,
       canvasScale: 0.75,  // 降低分辨率
+      maxDpr: 0.9,
       simplifyRendering: true
     },
     medium: {
@@ -36,6 +38,7 @@ export function usePerformance() {
       trailAlpha: 0.08,
       targetFPS: 45,
       canvasScale: 0.85,
+      maxDpr: 1.15,
       simplifyRendering: false
     },
     high: {
@@ -46,6 +49,7 @@ export function usePerformance() {
       trailAlpha: 0.05,
       targetFPS: 60,
       canvasScale: 1,
+      maxDpr: 1.5,
       simplifyRendering: false
     }
   }
@@ -126,6 +130,7 @@ export function usePerformance() {
     
     if (timestamp - lastFPSCheck >= 1000) {
       currentFPS.value = frameCount
+      fpsSampleCount.value++
       frameCount = 0
       lastFPSCheck = timestamp
       
@@ -226,6 +231,7 @@ export function usePerformance() {
   return {
     performanceLevel,
     currentFPS,
+    fpsSampleCount,
     isLowPerformanceDevice,
     autoQuality,
     getQualitySettings,

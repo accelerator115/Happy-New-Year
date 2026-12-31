@@ -2,8 +2,8 @@
   <div 
     class="blessing-text"
     :style="{ 
-      left: blessing.x + 'px', 
-      top: blessing.y + 'px', 
+      left: 'clamp(0px, ' + (blessing.x + 100) + 'px - var(--wish-width) / 2, 100% - var(--wish-width))',
+      top: 'clamp(92px, ' + (blessing.y + 20) + 'px, 100% - 118px)',
       color: blessing.color 
     }"
     role="status"
@@ -26,7 +26,12 @@ defineProps({
 .blessing-text {
   position: absolute;
   color: white;
-  font-size: 30px;
+  font-size: clamp(19px, 4.8vw, 26px);
+  --wish-width: min(320px, 100vw);
+  width: var(--wish-width);
+  padding: 0 10px;
+  text-align: center;
+  overflow-wrap: anywhere;
   font-weight: 700;
   text-shadow: 
     0 0 24px currentColor,
@@ -37,7 +42,6 @@ defineProps({
   user-select: none;
   letter-spacing: 1px;
   animation: fadeOut 2s ease-out forwards;
-  white-space: nowrap;
   /* GPU 加速 */
   will-change: transform, opacity;
   transform: translateZ(0);

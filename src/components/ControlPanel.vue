@@ -1,759 +1,263 @@
 <template>
-  <div
-    class="control-panel"
-    :class="{ collapsed: isCollapsed }"
-    @click.stop="handlePanelClick"
-  >
-    <button 
-      class="toggle-btn"
-      :aria-label="isCollapsed ? '展开控制面板' : '收起控制面板'"
-      :aria-expanded="!isCollapsed"
-      @click.stop="togglePanel"
-    >
-      <span class="toggle-icon">{{ isCollapsed ? '◀' : '▶' }}</span>
-    </button>
-    
-    <!-- 收起状态的图标提示 -->
-    <div
-      v-if="isCollapsed"
-      class="collapsed-icon"
-    >
-      <span class="icon-text">⚙</span>
-    </div>
-    
-    <div class="panel-content">
-      <h2>烟花祈愿池</h2>
-    
-      <div class="input-group">
-        <label>自定义祝福语</label>
-        <input 
-          v-model="customBlessing" 
-          type="text" 
-          placeholder="输入你的新年祝福..."
-          aria-label="自定义祝福语输入框"
-          @keyup.enter="handleAddBlessing"
-        >
+  <div class="controls" @click.stop @touchstart.stop>
+    <div class="topbar">
+      <div class="brand">
+        <Sparkles :size="23" />烟花祈愿
       </div>
-    
-      <button 
-        class="btn btn-primary" 
-        :disabled="!customBlessing.trim()"
-        @click="handleAddBlessing"
-      >
-        添加祝福
+      <button :aria-label="soundEnabled ? '关闭音效' : '开启音效'" :aria-pressed="soundEnabled" @click="emit('toggle-sound')">
+        <Volume2 v-if="soundEnabled" /><VolumeX v-else />
       </button>
-    
-      <div class="divider"></div>
-    
-      <div class="input-group">
-        <label>自动放烟花</label>
-        <button 
-          class="toggle-blessing-btn"
-          :class="{ active: autoMode }"
-          :aria-label="autoMode ? '关闭自动模式' : '开启自动模式'"
-          @click="$emit('toggle-auto-mode')"
-        >
-          <span
-            class="status-indicator"
-            :class="{ active: autoMode }"
-          ></span>
-          <span>{{ autoMode ? '已开启' : '已关闭' }}</span>
-        </button>
-      </div>
-    
-      <div class="divider"></div>
-    
-      <div class="input-group">
-        <label>显示祝福语</label>
-        <button 
-          class="toggle-blessing-btn"
-          :class="{ active: showBlessings }"
-          :aria-label="showBlessings ? '关闭祝福语' : '开启祝福语'"
-          @click="$emit('toggle-blessings')"
-        >
-          <span
-            class="status-indicator"
-            :class="{ active: showBlessings }"
-          ></span>
-          <span>{{ showBlessings ? '已开启' : '已关闭' }}</span>
-        </button>
-      </div>
-    
-      <div class="divider"></div>
-    
-      <div class="input-group">
-        <label>画质设置</label>
-        <button 
-          class="toggle-blessing-btn"
-          :class="{ active: autoQuality }"
-          :aria-label="autoQuality ? '切换至手动画质' : '切换至自动画质'"
-          @click="$emit('toggle-auto-quality')"
-        >
-          <span
-            class="status-indicator"
-            :class="{ active: autoQuality }"
-          ></span>
-          <span>{{ autoQuality ? '自动调节' : '手动调节' }}</span>
-        </button>
-      </div>
-    
-      <!-- 手动画质选择器 -->
-      <div
-        v-if="!autoQuality"
-        class="input-group"
-      >
-        <label>质量等级</label>
-        <div class="quality-selector">
-          <button 
-            class="quality-btn"
-            :class="{ active: performanceLevel === 'low' }"
-            aria-label="设置为低画质"
-            @click="$emit('set-quality', 'low')"
-          >
-            <span class="quality-label">低</span>
-            <span class="quality-desc">流畅优先</span>
-          </button>
-          <button 
-            class="quality-btn"
-            :class="{ active: performanceLevel === 'medium' }"
-            aria-label="设置为中等画质"
-            @click="$emit('set-quality', 'medium')"
-          >
-            <span class="quality-label">中</span>
-            <span class="quality-desc">均衡模式</span>
-          </button>
-          <button 
-            class="quality-btn"
-            :class="{ active: performanceLevel === 'high' }"
-            aria-label="设置为高画质"
-            @click="$emit('set-quality', 'high')"
-          >
-            <span class="quality-label">高</span>
-            <span class="quality-desc">画质优先</span>
-          </button>
-        </div>
-      </div>
-    
-      <div class="divider"></div>
-    
-      <div class="input-group">
-        <label>烟花颜色</label>
-        <div class="color-palette">
-          <button 
-            v-for="(color, index) in colors" 
-            :key="index"
-            class="color-btn"
-            :class="{ active: selectedColorIndex === index, rainbow: color.isRandom }"
-            :style="{ background: color.gradient }"
-            :aria-label="`选择${color.name}烟花`"
-            :aria-pressed="selectedColorIndex === index"
-            :title="color.name"
-            @click="$emit('select-color', index)"
-          >
-            <span
-              v-if="selectedColorIndex === index"
-              class="check-mark"
-            >✓</span>
-          </button>
-        </div>
-      </div>
+      <button aria-label="设置" @click="open('设置')">
+        <SlidersHorizontal />
+      </button>
     </div>
+    <small v-if="soundUnavailable" role="status" class="notice">当前浏览器无法播放音效</small>
+
+    <nav aria-label="烟花控制" class="dock">
+      <button :aria-pressed="autoMode" @click="emit('toggle-auto-mode')">
+        <Pause v-if="autoMode" /><Play v-else />{{ autoMode ? '暂停' : '自动' }}
+      </button>
+      <button @click="open('烟花颜色')">
+        <span class="swatch" :style="{ background: colors[selectedColorIndex].gradient }"></span>颜色
+      </button>
+      <button class="primary" @click="open('写祝福')">
+        <PenLine />写祝福
+      </button>
+      <button @click="open('分享祝福')">
+        <Share2 />分享
+      </button>
+    </nav>
+
+    <dialog ref="sheet" aria-labelledby="panel-title" @click.self="sheet.close()">
+      <div class="panel">
+        <header>
+          <h2 id="panel-title">
+            {{ section }}
+          </h2>
+          <button aria-label="关闭" @click="sheet.close()">
+            <X />
+          </button>
+        </header>
+        <div v-if="section === '烟花颜色'" class="palette">
+          <button
+            v-for="(color, index) in colors"
+            :key="color.name"
+            :aria-pressed="index === selectedColorIndex"
+            @click="emit('select-color', index); sheet.close()"
+          >
+            <span class="swatch" :style="{ background: color.gradient }">
+              <Check v-if="index === selectedColorIndex" />
+            </span>
+            {{ color.name }}
+          </button>
+        </div>
+        <form v-if="section === '写祝福'" @submit.prevent="sendWish">
+          <label for="wish">随烟花绽放的祝福</label>
+          <input id="wish" ref="wishInput" v-model="customBlessing" maxlength="32" placeholder="愿你所愿，皆有回响" autocomplete="off">
+          <button class="primary" :disabled="!customBlessing.trim()">
+            <Sparkles />燃放祝福
+          </button>
+        </form>
+        <ShareBlessing v-show="section === '分享祝福'" />
+        <div v-if="section === '设置'" class="settings">
+          <button class="switch" role="switch" :aria-checked="showBlessings" @click="emit('toggle-blessings')">
+            燃放时显示祝福语<span></span>
+          </button>
+          <div class="quality-label">
+            <span>画质</span>
+            <small>{{ levels[performanceLevel] }} · {{ fps }} FPS</small>
+          </div>
+          <div class="quality" role="group" aria-label="画质">
+            <button
+              v-for="(label, key) in levels"
+              :key="key"
+              :aria-pressed="autoQuality ? key === 'auto' : key === performanceLevel"
+              @click="setLevel(key)"
+            >
+              {{ label }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </dialog>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { nextTick, ref } from 'vue'
+import { Sparkles, Volume2, VolumeX, SlidersHorizontal, Play, Pause, PenLine, Share2, X, Check } from 'lucide-vue-next'
+import ShareBlessing from './ShareBlessing.vue'
 
-defineProps({
-  colors: Array,
+const props = defineProps({
+  colors: { type: Array, required: true },
+  fps: Number,
   selectedColorIndex: Number,
   showBlessings: Boolean,
   autoMode: Boolean,
   autoQuality: Boolean,
-  performanceLevel: String
+  performanceLevel: String,
+  soundEnabled: Boolean,
+  soundUnavailable: Boolean
 })
 
-const emit = defineEmits(['select-color', 'add-blessing', 'toggle-blessings', 'toggle-auto-mode', 'toggle-auto-quality', 'set-quality'])
+const emit = defineEmits(['select-color', 'add-blessing', 'toggle-blessings', 'toggle-auto-mode', 'toggle-auto-quality', 'set-quality', 'toggle-sound'])
 
 const customBlessing = ref('')
-const isCollapsed = ref(false)
 
-// 移动端默认收起
-onMounted(() => {
-  if (window.innerWidth < 768) {
-    isCollapsed.value = true
-  }
-})
+const levels = { auto: '自动', low: '流畅', medium: '均衡', high: '高清' }
+const section = ref('')
+const sheet = ref(null)
+const wishInput = ref(null)
 
-const togglePanel = () => {
-  isCollapsed.value = !isCollapsed.value
+async function open(title) {
+  section.value = title
+  await nextTick()
+  sheet.value.showModal()
+  if (title === '写祝福') wishInput.value.focus()
 }
 
-// 移动端点击面板展开
-const handlePanelClick = () => {
-  if (isCollapsed.value && window.innerWidth <= 768) {
-    togglePanel()
-  }
+function sendWish() {
+  const text = customBlessing.value.trim()
+  if (!text) return
+  sheet.value.close()
+  emit('add-blessing', text)
+  customBlessing.value = ''
 }
 
-const handleAddBlessing = () => {
-  if (customBlessing.value.trim()) {
-    emit('add-blessing', customBlessing.value)
-    customBlessing.value = ''
-  }
+function setLevel(key) {
+  if ((key === 'auto') !== props.autoQuality) emit('toggle-auto-quality')
+  if (key !== 'auto') emit('set-quality', key)
 }
 </script>
 
 <style scoped>
-.control-panel {
-  position: absolute;
-  top: 24px;
-  left: 24px;
-  background: rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border-radius: 20px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  color: white;
-  z-index: 10;
-  max-width: 340px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.1) inset;
-  /* macOS 风格的弹性动画 */
-  transition: all 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
-  will-change: transform, border-radius, width, height;
-  transform: translateZ(0);
-}
-
-.control-panel.collapsed {
-  transform: translateX(calc(-100% + 52px));
-}
-
-.control-panel.collapsed:hover {
-  transform: translateX(calc(-100% + 56px)) scale(1.02);
-}
-
-.panel-content {
-  padding: 28px;
-  opacity: 1;
-  transition: opacity 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.control-panel.collapsed .panel-content {
-  opacity: 0;
-  pointer-events: none;
-  transform: scale(0.95);
-}
-
-.control-panel:not(.collapsed):hover {
-  background: rgba(255, 255, 255, 0.15);
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.15) inset;
-}
-
-.toggle-btn {
-  position: absolute;
-  top: 50%;
-  right: -24px;
-  transform: translateY(-50%) translateZ(0);
-  width: 48px;
-  height: 48px;
-  min-width: 48px;
-  min-height: 48px;
+.controls { cursor: auto; }
+.topbar, .dock {
   display: flex;
   align-items: center;
-  justify-content: center;
-  background: rgba(255, 255, 255, 0.15);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  border-radius: 50%;
-  color: white;
-  cursor: pointer;
-  /* macOS 风格弹性动画 */
-  transition: all 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
-  z-index: 2;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-  will-change: transform, background;
-  font-size: 16px;
-}
-
-.toggle-btn:hover {
-  background: rgba(255, 255, 255, 0.25);
-  transform: translateY(-50%) scale(1.1) translateZ(0);
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
-}
-
-.toggle-btn:active {
-  transform: translateY(-50%) scale(0.9) translateZ(0);
-  transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.toggle-icon {
-  display: inline-block;
-  line-height: 1;
-  opacity: 0.9;
-}
-
-/* 收起状态的图标 */
-.collapsed-icon {
   position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  display: none;
-  opacity: 0;
-  transition: opacity 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  z-index: 8;
+  gap: 8px;
+}
+.topbar {
+  inset: max(20px, env(safe-area-inset-top)) max(4vw, env(safe-area-inset-right)) auto max(4vw, env(safe-area-inset-left));
   pointer-events: none;
 }
-
-.control-panel.collapsed .collapsed-icon {
-  opacity: 1;
-}
-
-.icon-text {
-  font-size: 28px;
-  line-height: 1;
-  filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.3));
-}
-
-h2 {
-  margin-bottom: 24px;
-  font-size: 24px;
-  font-weight: 700;
-  color: #ffd700;
-  text-shadow: 0 2px 12px rgba(255, 215, 0, 0.4);
-  letter-spacing: 0.5px;
-}
-
-.divider {
-  height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.2), transparent);
-  margin: 20px 0;
-}
-
-.input-group {
-  margin-bottom: 18px;
-}
-
-.input-group label {
-  display: block;
-  margin-bottom: 10px;
-  font-size: 14px;
-  font-weight: 600;
-  color: rgba(255, 255, 255, 0.95);
-  letter-spacing: 0.3px;
-}
-
-.input-group input {
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.08);
-  color: white;
-  font-size: 14px;
-  outline: none;
-  transition: all 0.2s ease-out;
-}
-
-.input-group input:hover {
-  background: rgba(255, 255, 255, 0.12);
-  border-color: rgba(255, 255, 255, 0.3);
-}
-
-.input-group input:focus {
-  background: rgba(255, 255, 255, 0.15);
-  border-color: rgba(255, 215, 0, 0.5);
-  box-shadow: 0 0 0 3px rgba(255, 215, 0, 0.1);
-}
-
-.input-group input::placeholder {
-  color: rgba(255, 255, 255, 0.5);
-}
-
-.btn {
+.brand {
+  margin-right: auto;
   display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+  font-size: 19px;
+  letter-spacing: .1em;
+}
+.brand svg { color: var(--gold); }
+button {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  border: none;
-  padding: 13px 24px;
-  border-radius: 12px;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  border-radius: 14px;
+  min-height: 44px;
+  min-width: 44px;
   cursor: pointer;
-  font-size: 15px;
-  font-weight: 600;
-  transition: all 0.2s ease-out;
-  width: 100%;
-  letter-spacing: 0.3px;
+  font: 500 15px system-ui;
+  transition: background-color .16s, transform .16s;
 }
-
-.btn-primary {
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  color: white;
-  box-shadow: 0 4px 16px rgba(102, 126, 234, 0.3);
-}
-
-.btn-primary:hover:not(:disabled) {
-  transform: translateY(-2px);
-  box-shadow: 0 6px 24px rgba(102, 126, 234, 0.5);
-  background: linear-gradient(135deg, #7d8ff0 0%, #8a5db0 100%);
-}
-
-.btn-primary:active:not(:disabled) {
-  transform: translateY(0);
-  box-shadow: 0 3px 12px rgba(102, 126, 234, 0.3);
-}
-
-.btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.toggle-blessing-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  width: 100%;
-  padding: 12px 20px;
-  border: 2px solid rgba(255, 255, 255, 0.3);
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.08);
-  color: rgba(255, 255, 255, 0.8);
-  cursor: pointer;
-  font-size: 15px;
-  font-weight: 600;
-  transition: all 0.2s ease-out;
-  letter-spacing: 0.3px;
-}
-
-.toggle-blessing-btn:hover {
-  background: rgba(255, 255, 255, 0.12);
-  border-color: rgba(255, 255, 255, 0.4);
-  color: rgba(255, 255, 255, 0.95);
-}
-
-.toggle-blessing-btn.active {
-  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
-  border-color: rgba(16, 185, 129, 0.6);
-  color: white;
-  box-shadow: 0 4px 16px rgba(16, 185, 129, 0.25);
-}
-
-.toggle-blessing-btn.active:hover {
-  background: linear-gradient(135deg, #34d399 0%, #10b981 100%);
-  border-color: rgba(16, 185, 129, 0.8);
-  box-shadow: 0 6px 20px rgba(16, 185, 129, 0.35);
-}
-
-.status-indicator {
-  width: 10px;
-  height: 10px;
+button svg { width: 20px; height: 20px; stroke-width: 1.8; }
+.topbar button, header button {
+  pointer-events: auto;
+  border: 1px solid #ffffff30;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.4);
-  transition: all 0.2s ease-out;
+  background: #101b34d9;
 }
-
-.status-indicator.active {
-  background: white;
-  box-shadow: 0 0 12px rgba(255, 255, 255, 0.6);
-  animation: statusPulse 2s ease-in-out infinite;
+button[aria-pressed=true] { background: #ffd69222; color: var(--gold); }
+button:active { transform: scale(.96); }
+button:disabled { opacity: .45; cursor: default; }
+.notice { position: absolute; top: 72px; right: 20px; }
+.dock {
+  left: 50%;
+  bottom: var(--bottom);
+  transform: translateX(-50%);
+  padding: 8px;
+  border: 1px solid #ffffff35;
+  border-radius: 24px;
+  background: #10192ef5;
+  box-shadow: 0 12px 34px #02081570;
 }
-
-@keyframes statusPulse {
-  0%, 100% { 
-    opacity: 1;
-    transform: scale(1);
-  }
-  50% { 
-    opacity: 0.8;
-    transform: scale(1.1);
-  }
+.dock button { padding: 0 20px; min-height: 48px; white-space: nowrap; }
+.primary { color: #302118; background: linear-gradient(110deg,#ffebc1,#ffc77d); font-weight: 650; }
+.swatch { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; }
+dialog {
+  margin: auto;
+  width: min(410px, calc(100% - 28px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  border: 1px solid #ffffff30;
+  border-radius: 24px;
+  background: #141e35;
+  color: #fff6e9;
+  box-shadow: 0 20px 80px #03081a9e;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
 }
-
-/* 画质选择器 */
-.quality-selector {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-  margin-top: 4px;
-}
-
-.quality-btn {
+dialog::backdrop { background: #02081899; }
+.panel { padding: 18px 24px 26px; }
+header, .switch, .quality-label {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 4px;
-  padding: 14px 8px;
-  border: 2px solid rgba(255, 255, 255, 0.25);
+  justify-content: space-between;
+}
+header { margin-bottom: 18px; }
+h2 { font-size: 20px; font-weight: 600; }
+.palette, .quality { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.palette button { flex-direction: column; padding: 10px 0; font-size: 13px; }
+.palette .swatch { width: 34px; height: 34px; color: #10172b; }
+.switch { width: 100%; }
+.switch span { width: 44px; padding: 3px; background: #566078; border-radius: 20px; }
+.switch span::before { content: ''; display: block; width: 19px; height: 19px; background: white; border-radius: 50%; }
+.switch[aria-checked=true] span { background: var(--gold); }
+.switch[aria-checked=true] span::before { margin-left: auto; background: #1c253a; }
+.quality-label { margin: 20px 0 10px; font-size: 15px; }
+small { color: #c1cbdf; }
+.quality { padding: 4px; gap: 2px; background: #0a1226; border-radius: 16px; }
+.quality button { font-size: 14px; }
+form, .panel :deep(.share) { display: grid; gap: 12px; font-size: 14px; }
+.panel :deep(input), .panel :deep(textarea) {
+  width: 100%;
+  padding: 13px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.08);
-  color: rgba(255, 255, 255, 0.8);
-  cursor: pointer;
-  transition: all 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
-  font-size: 13px;
-}
-
-.quality-btn:hover {
-  background: rgba(255, 255, 255, 0.12);
-  border-color: rgba(255, 255, 255, 0.4);
-  transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
-}
-
-.quality-btn.active {
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  border-color: rgba(102, 126, 234, 0.6);
+  background: #0a1327;
+  border: 1px solid #ffffff33;
+  font: 16px/1.4 system-ui;
   color: white;
-  box-shadow: 0 4px 16px rgba(102, 126, 234, 0.35);
-  transform: translateY(-2px) scale(1.02);
 }
-
-.quality-btn.active:hover {
-  background: linear-gradient(135deg, #7d8ff0 0%, #8a5db0 100%);
-  border-color: rgba(102, 126, 234, 0.8);
-  box-shadow: 0 6px 20px rgba(102, 126, 234, 0.45);
+.panel :deep(input::placeholder) { color: #98a6bf; }
+@media (hover:hover) {
+  button:hover:not(:disabled) { background-color: #ffffff1a; }
+  .primary:hover { filter: brightness(1.08); }
 }
-
-.quality-label {
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: 0.5px;
+@media (max-width: 540px) {
+  .topbar { top: max(12px, env(safe-area-inset-top)); }
+  .brand { font-size: 16px; }
+  .dock { width: min(390px, 94vw); gap: 2px; padding: 6px; }
+  .dock button { flex: 1; flex-direction: column; gap: 4px; padding: 5px 0; font-size: 12px; }
+  .dock .primary { flex: 1.2; }
+  dialog {
+    margin: auto auto 0;
+    border-radius: 24px 24px 0 0;
+    width: 100%;
+    max-height: calc(100dvh - max(20px, env(safe-area-inset-top)));
+  }
+  .panel { padding: 14px 20px max(24px, env(safe-area-inset-bottom)); }
 }
-
-.quality-desc {
-  font-size: 11px;
-  opacity: 0.85;
-  letter-spacing: 0.2px;
-}
-
-/* 移动端优化 */
-@media (max-width: 768px) {
-  .control-panel {
-    top: 16px;
-    left: 16px;
-    right: auto;
-    max-width: calc(100% - 32px);
-    width: auto;
-    /* macOS 风格平滑动画 */
-    transition: all 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
-  }
-  
-  /* 收起状态：变成小圆形按钮 */
-  .control-panel.collapsed {
-    width: 56px;
-    height: 56px;
-    min-width: 56px;
-    min-height: 56px;
-    max-width: 56px;
-    border-radius: 50%;
-    padding: 0;
-    transform: translateX(0) scale(1);
-    background: rgba(255, 255, 255, 0.18);
-    cursor: pointer;
-    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.4);
-  }
-  
-  .control-panel.collapsed:hover {
-    transform: scale(1.08);
-    background: rgba(255, 255, 255, 0.25);
-    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
-  }
-  
-  .control-panel.collapsed:active {
-    transform: scale(0.95);
-    transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
-  }
-  
-  /* 显示收起图标 */
-  .collapsed-icon {
-    display: block;
-  }
-  
-  /* 收起时隐藏切换按钮 */
-  .control-panel.collapsed .toggle-btn {
-    opacity: 0;
-    pointer-events: none;
-    transform: translateY(-50%) scale(0);
-  }
-  
-  /* 展开时显示切换按钮 */
-  .control-panel:not(.collapsed) .toggle-btn {
-    opacity: 1;
-    right: 12px;
-    top: 16px;
-    transform: translateY(0) scale(1);
-    width: 36px;
-    height: 36px;
-    min-width: 36px;
-    min-height: 36px;
-    font-size: 14px;
-  }
-  
-  .panel-content {
-    padding: 20px;
-    transition: opacity 0.4s cubic-bezier(0.4, 0, 0.2, 1), transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
-  }
-  
-  .control-panel.collapsed .panel-content {
-    transform: scale(0.8);
-  }
-  
-  h2 {
-    font-size: 20px;
-    margin-bottom: 20px;
-  }
-  
-  .input-group input {
-    font-size: 16px; /* 防止 iOS 自动缩放 */
-    padding: 12px;
-  }
-  
-  .btn {
-    padding: 14px 24px;
-    font-size: 16px;
-    min-height: 48px;
-  }
-  
-  .toggle-blessing-btn {
-    padding: 13px 20px;
-    font-size: 16px;
-    min-height: 48px;
-  }
-  
-  .color-btn {
-    width: 50px;
-    height: 50px;
-  }
-  
-  .color-palette {
-    gap: 12px;
-    justify-content: center;
-  }
-}
-
-@media (max-width: 480px) {
-  .control-panel {
-    top: 12px;
-    left: 12px;
-  }
-  
-  /* 收起状态：更小的圆形按钮 */
-  .control-panel.collapsed {
-    width: 52px;
-    height: 52px;
-    min-width: 52px;
-    min-height: 52px;
-    max-width: 52px;
-  }
-  
-  .panel-content {
-    padding: 18px;
-  }
-  
-  h2 {
-    font-size: 18px;
-    margin-bottom: 16px;
-  }
-  
-  .color-btn {
-    width: 46px;
-    height: 46px;
-  }
-  
-  .divider {
-    margin: 16px 0;
-  }
-  
-  .input-group {
-    margin-bottom: 16px;
-  }
-  
-  .quality-selector {
-    gap: 8px;
-  }
-  
-  .quality-btn {
-    padding: 12px 6px;
-    font-size: 12px;
-  }
-  
-  .quality-label {
-    font-size: 14px;
-  }
-  
-  .quality-desc {
-    font-size: 10px;
-  }
-}
-
-.color-palette {
-  display: flex;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-top: 12px;
-}
-
-.color-btn {
-  position: relative;
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.2);
-  cursor: pointer;
-  transition: all 0.2s ease-out;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
-}
-
-.color-btn:hover {
-  transform: scale(1.08);
-  border-color: rgba(255, 255, 255, 0.5);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
-}
-
-.color-btn:active {
-  transform: scale(0.95);
-}
-
-.color-btn.active {
-  border-color: white;
-  border-width: 3px;
-  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.25), 0 4px 20px rgba(0, 0, 0, 0.4);
-  transform: scale(1.05);
-}
-
-.check-mark {
-  color: white;
-  font-size: 24px;
-  font-weight: bold;
-  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
-  line-height: 1;
-}
-
-/* 随机颜色按钮动画 */
-.color-btn.rainbow {
-  background-size: 200% 200%;
-  animation: rainbow-shift 3s ease-in-out infinite;
-}
-
-@keyframes rainbow-shift {
-  0% { background-position: 0% 50%; }
-  50% { background-position: 100% 50%; }
-  100% { background-position: 0% 50%; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .btn, .color-btn, .toggle-blessing-btn, .status-indicator {
-    transition: none;
-  }
-  .btn-primary:hover:not(:disabled), .color-btn:hover, .toggle-blessing-btn:hover {
-    transform: none;
-  }
-  .color-btn.rainbow, .status-indicator.active {
-    animation: none;
-  }
+@media (max-height: 500px) {
+  .topbar { top: max(6px, env(safe-area-inset-top)); }
+  .dock { padding: 4px; border-radius: 19px; }
+  .dock button { padding: 0 14px; min-height: 44px; }
 }
 </style>

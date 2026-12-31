@@ -24,9 +24,9 @@ export function useBlessings() {
     }
   }
 
-  const showBlessing = (x, y, color) => {
+  const showBlessing = (x, y, color, wish) => {
     const allBlessings = [...defaultBlessings, ...userBlessings.value]
-    const blessing = allBlessings[Math.floor(Math.random() * allBlessings.length)]
+    const blessing = wish || allBlessings[Math.floor(Math.random() * allBlessings.length)]
     
     const blessingObj = {
       id: blessingId++,

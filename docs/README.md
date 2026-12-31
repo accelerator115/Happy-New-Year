@@ -11,6 +11,7 @@
 
 ### 🏗️ 架构与设计
 
+- [2027 跨年更新计划](./UPDATE-PLAN.md) — 功能优先级、验收场景与发布检查
 - **[ARCHITECTURE.md](./ARCHITECTURE.md)** - 项目技术架构
   - 技术栈详解
   - 项目结构

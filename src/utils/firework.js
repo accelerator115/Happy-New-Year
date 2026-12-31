@@ -6,8 +6,8 @@ const MAX_POOL_SIZE = 1000
 let simplifyRendering = false
 
 export class Firework {
-  constructor(x, y, color) {
-    this.reset(x, y, color)
+  constructor(x, y, color, motion) {
+    this.reset(x, y, color, motion)
   }
 
   // 静态方法：设置渲染质量
@@ -15,7 +15,8 @@ export class Firework {
     simplifyRendering = simplified
   }
 
-  reset(x, y, color) {
+  reset(x, y, color, motion) {
+    this.sprites = null
     this.x = x
     this.y = y
     this.size = Math.random() * 4 + 2
@@ -28,6 +29,12 @@ export class Firework {
     this.color = color
     this.gravity = 0.12
     this.friction = 0.97
+    if (motion) {
+      this.velocityX = motion.x
+      this.velocityY = motion.y
+      this.gravity = motion.gravity
+      this.decay = motion.decay
+    }
     this.brightness = 1
     this.twinkle = Math.random() * Math.PI * 2
     
@@ -38,13 +45,13 @@ export class Firework {
   }
 
   // 静态方法：从对象池获取粒子
-  static acquire(x, y, color) {
+  static acquire(x, y, color, motion) {
     let particle
     if (particlePool.length > 0) {
       particle = particlePool.pop()
-      particle.reset(x, y, color)
+      particle.reset(x, y, color, motion)
     } else {
-      particle = new Firework(x, y, color)
+      particle = new Firework(x, y, color, motion)
     }
     return particle
   }
@@ -56,14 +63,14 @@ export class Firework {
     }
   }
 
-  update() {
-    this.velocityY += this.gravity
-    this.velocityX *= this.friction
-    this.velocityY *= this.friction
-    this.x += this.velocityX
-    this.y += this.velocityY
-    this.alpha -= this.decay
-    this.twinkle += 0.2
+  update(step = 1, damping = this.friction ** step) {
+    this.velocityY += this.gravity * step
+    this.velocityX *= damping
+    this.velocityY *= damping
+    this.x += this.velocityX * step
+    this.y += this.velocityY * step
+    this.alpha -= this.decay * step
+    this.twinkle += 0.2 * step
     this.brightness = this.alpha * (0.7 + Math.sin(this.twinkle) * 0.3)
   }
 
@@ -128,5 +135,29 @@ export class Firework {
     ctx.beginPath()
     ctx.arc(x, y, size * 0.25, 0, Math.PI * 2)
     ctx.fill()
+  }
+}
+
+export function getBurstMotion(shape, index, count) {
+  const angle = index / count * Math.PI * 2
+  switch (shape) {
+    case 'ring': {
+      const radius = 9 + Math.random() * 0.6
+      return { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius, gravity: 0.025, decay: 0.019 }
+    }
+    case 'heart':
+      return {
+        x: 0.58 * 16 * Math.sin(angle) ** 3,
+        y: -0.58 * (13 * Math.cos(angle) - 5 * Math.cos(2 * angle) - 2 * Math.cos(3 * angle) - Math.cos(4 * angle)),
+        gravity: 0.033,
+        decay: 0.017
+      }
+    case 'willow': {
+      const radius = 4 + Math.random() * 6
+      const arc = Math.PI + angle / 2
+      return { x: Math.cos(arc) * radius, y: Math.sin(arc) * radius, gravity: 0.25, decay: 0.009 }
+    }
+    default:
+      return undefined
   }
 }
